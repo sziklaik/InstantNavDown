@@ -11,10 +11,23 @@ PACKAGE = 'dev.instantnav.redmagic'
 ENTRY_CLASS = 'dev.nav.Hook'
 ENTRY_DESC = 'Ldev/nav/Hook;'
 SYSTEMUI = 'com.android.systemui'
-KEYBUTTON_CLASS = 'com.android.systemui.navigationbar.buttons.KeyButtonView'
-RECENTS_ID = 0x7f0b08b0
-VERSION_CODE = 1
-VERSION_NAME = '1.0'
+KEYBUTTON_CLASSES = (
+    'com.android.systemui.navigationbar.buttons.KeyButtonView',
+    'com.android.systemui.navigationbar.views.buttons.KeyButtonView',
+    'com.android.systemui.statusbar.policy.KeyButtonView',
+)
+RECENTS_NAMES = (
+    'recent_apps',
+    'recent_apps_button',
+    'recents',
+    'recents_button',
+    'recent_button',
+    'nav_recent',
+    'navigation_recent',
+    'navigation_recent_apps',
+)
+VERSION_CODE = 2
+VERSION_NAME = '1.1'
 
 # -------------------------
 # Helpers
@@ -137,6 +150,8 @@ class DexBuilder:
         self.t_void='V'; self.t_bool='Z'; self.t_int='I'
         self.t_motion='Landroid/view/MotionEvent;'
         self.t_view='Landroid/view/View;'
+        self.t_resources='Landroid/content/res/Resources;'
+        self.t_field='Ljava/lang/reflect/Field;'
         self.t_listener='Landroid/view/View$OnClickListener;'
         self.t_runnable='Ljava/lang/Runnable;'
         self.t_boolean='Ljava/lang/Boolean;'
@@ -159,13 +174,21 @@ class DexBuilder:
             M(ENTRY_DESC,'cancelLongPress',self.t_void,self.t_view),
             M(ENTRY_DESC,'fireDown',self.t_void,self.t_view),
             M(ENTRY_DESC,'handleLoadPackage',self.t_void,self.t_loadparam),
+            M(ENTRY_DESC,'hookClass',self.t_void,self.t_str,self.t_cl),
+            M(ENTRY_DESC,'isRecents',self.t_bool,self.t_view),
             M(ENTRY_DESC,'isTarget',self.t_bool,self.t_view),
             M(self.t_xhook,'<init>',self.t_void),
             M(self.t_str,'equals',self.t_bool,self.t_obj),
             M(self.t_helpers,'findAndHookMethod',self.t_unhook,self.t_str,self.t_cl,self.t_str,self.t_objarr),
+            M(self.t_helpers,'findAndHookMethod',self.t_unhook,self.t_cls,self.t_str,self.t_objarr),
+            M(self.t_helpers,'findClassIfExists',self.t_cls,self.t_str,self.t_cl),
+            M(self.t_helpers,'findFieldIfExists',self.t_field,self.t_cls,self.t_str),
             M(self.t_motion,'getActionMasked',self.t_int),
             M(self.t_helpers,'getIntField',self.t_int,self.t_obj,self.t_str),
             M(self.t_view,'getId',self.t_int),
+            M(self.t_view,'getResources',self.t_resources),
+            M(self.t_resources,'getIdentifier',self.t_int,self.t_str,self.t_str,self.t_str),
+            M(self.t_view,'performClick',self.t_bool),
             M(self.t_view,'setPressed',self.t_void,self.t_bool),
             M(self.t_helpers,'getObjectField',self.t_obj,self.t_obj,self.t_str),
             M(self.t_view,'removeCallbacks',self.t_bool,self.t_runnable),
@@ -183,12 +206,12 @@ class DexBuilder:
             F(self.t_xparam,'thisObject',self.t_obj),
         ]
         self.const_strings = [
-            SYSTEMUI, KEYBUTTON_CLASS, 'onTouchEvent', 'mCode', 'mCheckLongPress',
-            'sendEvent', 'mOnClickListener'
+            SYSTEMUI, *KEYBUTTON_CLASSES, *RECENTS_NAMES, 'id', 'onTouchEvent', 'mCode',
+            'mCheckLongPress', 'sendEvent', 'mOnClickListener'
         ]
 
         types={ENTRY_DESC,self.t_obj,self.t_str,self.t_cls,self.t_cl,self.t_objarr,self.t_void,self.t_bool,self.t_int,
-               self.t_motion,self.t_view,self.t_listener,self.t_runnable,self.t_boolean,self.t_integer,self.t_xhook,
+               self.t_motion,self.t_view,self.t_resources,self.t_field,self.t_listener,self.t_runnable,self.t_boolean,self.t_integer,self.t_xhook,
                self.t_xparam,self.t_unhook,self.t_ixload,self.t_loadparam,self.t_helpers}
         for m in self.methods:
             types.add(m.cls); types.add(m.proto.ret); types.update(m.proto.params)
@@ -233,38 +256,79 @@ class DexBuilder:
         return 1,1,1,a.finish()
 
     def code_handle(self):
-        # regs v0..v5 local, p0=v6 p1=v7
-        a=Asm(); p0=6; p1=7
+        # regs v0..v3 local, p0=v4 p1=v5
+        a=Asm(); p0=4; p1=5
         a.iget_object(0,p1,self.F(self.t_loadparam,'packageName',self.t_str))
         a.const_string(1,self.sidx[SYSTEMUI])
         a.invoke_virtual(self.M(self.t_str,'equals',self.t_bool,self.t_obj),[1,0])
         a.move_result(0)
         a.if_eqz(0,'ret')
-        a.const_string(0,self.sidx[KEYBUTTON_CLASS])
         a.iget_object(1,p1,self.F(self.t_loadparam,'classLoader',self.t_cl))
-        a.const_string(2,self.sidx['onTouchEvent'])
-        a.const4(3,2)
-        a.new_array(3,3,self.tidx[self.t_objarr])
+        for cls in KEYBUTTON_CLASSES:
+            a.const_string(0,self.sidx[cls])
+            a.invoke_direct(self.M(ENTRY_DESC,'hookClass',self.t_void,self.t_str,self.t_cl),[p0,0,1])
+        a.label('ret'); a.return_void()
+        return 6,2,3,a.finish()
+
+    def code_hook_class(self):
+        # locals v0..v5, p0=v6 p1=v7 p2=v8
+        a=Asm(); p0=6; p1=7; p2=8
+        a.invoke_static(self.M(self.t_helpers,'findClassIfExists',self.t_cls,self.t_str,self.t_cl),[p1,p2])
+        a.move_result_object(0)
+        a.if_eqz(0,'ret')
+        a.const_string(1,self.sidx['mCode'])
+        a.invoke_static(self.M(self.t_helpers,'findFieldIfExists',self.t_field,self.t_cls,self.t_str),[0,1])
+        a.move_result_object(2)
+        a.if_eqz(2,'ret')
+        a.const_string(1,self.sidx['mCheckLongPress'])
+        a.invoke_static(self.M(self.t_helpers,'findFieldIfExists',self.t_field,self.t_cls,self.t_str),[0,1])
+        a.move_result_object(2)
+        a.if_eqz(2,'ret')
+        a.const_string(1,self.sidx['onTouchEvent'])
+        a.const4(2,2)
+        a.new_array(3,2,self.tidx[self.t_objarr])
         a.const4(4,0)
         a.const_class(5,self.tidx[self.t_motion])
         a.aput_object(5,3,4)
         a.const4(4,1)
         a.aput_object(p0,3,4)
-        a.invoke_static(self.M(self.t_helpers,'findAndHookMethod',self.t_unhook,self.t_str,self.t_cl,self.t_str,self.t_objarr),[0,1,2,3])
+        a.invoke_static(self.M(self.t_helpers,'findAndHookMethod',self.t_unhook,self.t_cls,self.t_str,self.t_objarr),[0,1,3])
         a.label('ret'); a.return_void()
-        return 8,2,4,a.finish()
+        return 9,3,4,a.finish()
+
+    def code_is_recents(self):
+        # locals v0..v4, p0=v5 p1=v6
+        a=Asm(); p1=6
+        a.invoke_virtual(self.M(self.t_view,'getId',self.t_int),[p1]); a.move_result(0)
+        a.if_eqz(0,'no')
+        a.invoke_virtual(self.M(self.t_view,'getResources',self.t_resources),[p1]); a.move_result_object(1)
+        for i,name in enumerate(RECENTS_NAMES):
+            nxt=f'next_{i}'
+            a.const_string(2,self.sidx[name])
+            a.const_string(3,self.sidx['id'])
+            a.const_string(4,self.sidx[SYSTEMUI])
+            a.invoke_virtual(self.M(self.t_resources,'getIdentifier',self.t_int,self.t_str,self.t_str,self.t_str),[1,2,3,4])
+            a.move_result(2)
+            a.if_eqz(2,nxt)
+            a.if_eq(0,2,'yes')
+            a.label(nxt)
+        a.label('no'); a.const4(0,0); a.return_reg(0)
+        a.label('yes'); a.const4(0,1); a.return_reg(0)
+        return 7,2,4,a.finish()
+
 
     def code_is_target(self):
         # regs v0,v1 local; p0=v2,p1=v3
-        a=Asm(); p1=3
+        a=Asm(); p0=2; p1=3
         a.const_string(0,self.sidx['mCode'])
         a.invoke_static(self.M(self.t_helpers,'getIntField',self.t_int,self.t_obj,self.t_str),[p1,0])
         a.move_result(0)
         a.const4(1,3); a.if_eq(0,1,'yes')
         a.const4(1,4); a.if_eq(0,1,'yes')
+        a.const16(1,187); a.if_eq(0,1,'yes')
         a.if_nez(0,'no')
-        a.invoke_virtual(self.M(self.t_view,'getId',self.t_int),[p1]); a.move_result(0)
-        a.const32(1,RECENTS_ID); a.if_ne(0,1,'no')
+        a.invoke_direct(self.M(ENTRY_DESC,'isRecents',self.t_bool,self.t_view),[p0,p1]); a.move_result(0)
+        a.return_reg(0)
         a.label('yes'); a.const4(0,1); a.return_reg(0)
         a.label('no'); a.const4(0,0); a.return_reg(0)
         return 4,2,2,a.finish()
@@ -288,9 +352,10 @@ class DexBuilder:
         a.move_result(0)
         a.if_eqz(0,'recent')
         a.const4(1,3); a.if_eq(0,1,'key')
-        a.const4(1,4); a.if_ne(0,1,'ret')
+        a.const4(1,4); a.if_eq(0,1,'key')
+        a.const16(1,187); a.if_ne(0,1,'ret')
         a.label('key')
-        # Object[]{Integer.valueOf(1), Integer.valueOf(0)}
+        # Object[]{Integer.valueOf(KeyEvent.ACTION_UP=1), Integer.valueOf(0)}
         a.const4(0,2); a.new_array(1,0,self.tidx[self.t_objarr])
         a.const4(0,1); a.invoke_static(self.M(self.t_integer,'valueOf',self.t_integer,self.t_int),[0]); a.move_result_object(2)
         a.const4(3,0); a.aput_object(2,1,3)
@@ -301,14 +366,7 @@ class DexBuilder:
         a.const4(0,1); a.invoke_virtual(self.M(self.t_view,'sendAccessibilityEvent',self.t_void,self.t_int),[p1,0])
         a.goto16('ret')
         a.label('recent')
-        a.invoke_virtual(self.M(self.t_view,'getId',self.t_int),[p1]); a.move_result(0)
-        a.const32(1,RECENTS_ID); a.if_ne(0,1,'ret')
-        a.const_string(0,self.sidx['mOnClickListener'])
-        a.invoke_static(self.M(self.t_helpers,'getObjectField',self.t_obj,self.t_obj,self.t_str),[p1,0]); a.move_result_object(0)
-        a.if_eqz(0,'ret')
-        a.check_cast(0,self.tidx[self.t_listener])
-        a.invoke_interface(self.M(self.t_listener,'onClick',self.t_void,self.t_view),[0,p1])
-        a.const4(0,1); a.invoke_virtual(self.M(self.t_view,'sendAccessibilityEvent',self.t_void,self.t_int),[p1,0])
+        a.invoke_virtual(self.M(self.t_view,'performClick',self.t_bool),[p1])
         a.label('ret'); a.return_void()
         return 7,2,3,a.finish()
 
@@ -389,6 +447,8 @@ class DexBuilder:
         code_generators={
             '<init>':self.code_constructor,
             'handleLoadPackage':self.code_handle,
+            'hookClass':self.code_hook_class,
+            'isRecents':self.code_is_recents,
             'isTarget':self.code_is_target,
             'cancelLongPress':self.code_cancel,
             'fireDown':self.code_fire,
@@ -408,7 +468,7 @@ class DexBuilder:
 
         # class_data item
         class_data_off=abspos()
-        direct_names=['<init>','cancelLongPress','fireDown','isTarget']
+        direct_names=['<init>','cancelLongPress','fireDown','hookClass','isRecents','isTarget']
         virtual_names=['afterHookedMethod','beforeHookedMethod','handleLoadPackage']
         directs=sorted((self.midx[self.own[n]],n) for n in direct_names)
         virtuals=sorted((self.midx[self.own[n]],n) for n in virtual_names)
@@ -554,7 +614,7 @@ def build_manifest():
         'versionCode','versionName','minSdkVersion','targetSdkVersion','label','name','value',
         PACKAGE,str(VERSION_CODE),VERSION_NAME,'23','28','Instant Nav Down',
         'xposedmodule','true',
-        'xposeddescription','Red Magic 9 Pro Android 14: Home, Back and Recents activate on touch-down.',
+        'xposeddescription','Universal 3-button navigation: Home, Back and Recents activate on touch-down.',
         'xposedminversion','82',
         'xposedscope',SYSTEMUI,
     ]
@@ -592,7 +652,7 @@ def build_manifest():
     ],line)); line+=1
     metas=[
         ('xposedmodule','true',TYPE_INT_BOOLEAN,1),
-        ('xposeddescription','Red Magic 9 Pro Android 14: Home, Back and Recents activate on touch-down.',TYPE_STRING,idx['Red Magic 9 Pro Android 14: Home, Back and Recents activate on touch-down.']),
+        ('xposeddescription','Universal 3-button navigation: Home, Back and Recents activate on touch-down.',TYPE_STRING,idx['Universal 3-button navigation: Home, Back and Recents activate on touch-down.']),
         ('xposedminversion','82',TYPE_INT_DEC,82),
         ('xposedscope',SYSTEMUI,TYPE_STRING,idx[SYSTEMUI]),
     ]
@@ -613,89 +673,53 @@ def build_manifest():
 def write_sources():
     src=ROOT/'src'
     src.mkdir(exist_ok=True)
-    (src/'Hook.java').write_text(r'''package dev.nav;
-
-import android.view.MotionEvent;
-import android.view.View;
-
-import de.robv.android.xposed.IXposedHookLoadPackage;
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XposedHelpers;
-import de.robv.android.xposed.callbacks.XC_LoadPackage;
-
-/** Reference source for the generated DEX. */
-public final class Hook extends XC_MethodHook implements IXposedHookLoadPackage {
-    private static final int RECENTS_ID = 0x7f0b08b0;
-
-    @Override
-    public void handleLoadPackage(XC_LoadPackage.LoadPackageParam p) {
-        if (!"com.android.systemui".equals(p.packageName)) return;
-        XposedHelpers.findAndHookMethod(
-                "com.android.systemui.navigationbar.buttons.KeyButtonView",
-                p.classLoader,
-                "onTouchEvent",
-                MotionEvent.class,
-                this);
-    }
-
-    private boolean isTarget(View v) {
-        int code = XposedHelpers.getIntField(v, "mCode");
-        return code == 3 || code == 4 || (code == 0 && v.getId() == RECENTS_ID);
-    }
-
-    private void cancelLongPress(View v) {
-        Runnable r = (Runnable) XposedHelpers.getObjectField(v, "mCheckLongPress");
-        v.removeCallbacks(r);
-    }
-
-    private void fireDown(View v) {
-        int code = XposedHelpers.getIntField(v, "mCode");
-        if (code == 3 || code == 4) {
-            XposedHelpers.callMethod(v, "sendEvent", 1, 0);
-            v.sendAccessibilityEvent(1);
-        } else if (code == 0 && v.getId() == RECENTS_ID) {
-            View.OnClickListener l = (View.OnClickListener)
-                    XposedHelpers.getObjectField(v, "mOnClickListener");
-            if (l != null) {
-                l.onClick(v);
-                v.sendAccessibilityEvent(1);
-            }
-        }
-    }
-
-    @Override
-    protected void beforeHookedMethod(MethodHookParam p) {
-        MotionEvent e = (MotionEvent) p.args[0];
-        int action = e.getActionMasked();
-        if (action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL) return;
-        View v = (View) p.thisObject;
-        if (!isTarget(v)) return;
-        v.setPressed(false);
-        cancelLongPress(v);
-        p.setResult(true);
-    }
-
-    @Override
-    protected void afterHookedMethod(MethodHookParam p) {
-        MotionEvent e = (MotionEvent) p.args[0];
-        if (e.getActionMasked() != MotionEvent.ACTION_DOWN) return;
-        View v = (View) p.thisObject;
-        if (!isTarget(v)) return;
-        cancelLongPress(v);
-        fireDown(v);
-    }
-}
-''',encoding='utf-8')
     (src/'xposed_init').write_text(ENTRY_CLASS+'\n',encoding='ascii')
-    (ROOT/'README.txt').write_text(f'''Instant Nav Down 1.0\n\nTarget\n  Red Magic 9 Pro, Android 14, SystemUI build supplied by the user.\n\nLSPosed scope\n  {SYSTEMUI}\n\nBehavior\n  Home (KEYCODE_HOME / mCode 3): sends the matching key-up immediately after the original key-down.\n  Back (KEYCODE_BACK / mCode 4): same.\n  Recents (resource id 0x{RECENTS_ID:08x}): invokes the original SystemUI click listener on ACTION_DOWN.\n  ACTION_UP/ACTION_CANCEL are swallowed for those three buttons.\n  The long-press callback is removed immediately.\n\nInstall\n  1. Install InstantNavDown-1.0.apk.\n  2. Enable it in LSPosed.\n  3. Scope it ONLY to System UI / {SYSTEMUI}. The APK declares this as its recommended scope.\n  4. Force-stop/restart SystemUI or reboot.\n\nRecovery\n  If SystemUI behaves incorrectly, disable the module in LSPosed and reboot.\n\nCompatibility\n  The Recents resource id is intentionally pinned to the supplied SystemUI APK. After a RedMagic OS update, verify the module against the new SystemUI before enabling it.\n''',encoding='utf-8')
+    (ROOT/'README.txt').write_text(f'''Instant Nav Down 1.1
 
+Purpose
+  Makes the classic 3-button SystemUI navigation react on touch-down instead of finger release.
+
+LSPosed scope
+  {SYSTEMUI}
+
+Behavior
+  Home (KEYCODE_HOME / mCode 3): completes the key press immediately on ACTION_DOWN.
+  Back (KEYCODE_BACK / mCode 4): same.
+  Recents: resolves common SystemUI recents resource names at runtime and invokes performClick() on ACTION_DOWN.
+  KEYCODE_APP_SWITCH / mCode 187 is also supported when an OEM uses it for Recents.
+  ACTION_UP/ACTION_CANCEL are swallowed for matched navigation buttons.
+  The long-press callback is removed immediately.
+
+Compatibility strategy
+  Tries these known AOSP KeyButtonView class locations:
+    - com.android.systemui.navigationbar.buttons.KeyButtonView
+    - com.android.systemui.navigationbar.views.buttons.KeyButtonView
+    - com.android.systemui.statusbar.policy.KeyButtonView
+  It only hooks a found class if mCode and mCheckLongPress are present.
+  Recents IDs are resolved dynamically by resource name; no device-specific numeric resource ID is embedded.
+
+Tested
+  Red Magic 9 Pro / Android 14 / RedMagic OS SystemUI supplied by the user.
+
+Install
+  1. Install InstantNavDown-1.1.apk over 1.0 (same package/signing key).
+  2. Enable it in LSPosed.
+  3. Scope it ONLY to System UI / {SYSTEMUI}.
+  4. Restart SystemUI or reboot.
+
+Recovery
+  If SystemUI behaves incorrectly, disable the module in LSPosed and reboot.
+
+Notes
+  This is compatibility-oriented, not a guarantee for every OEM ROM. OEMs that replace KeyButtonView entirely or rename the Recents resource beyond the included aliases will not be hooked correctly.
+''',encoding='utf-8')
 
 def build_apk():
     dex=DexBuilder().build()
     manifest=build_manifest()
     (OUT/'classes.dex').write_bytes(dex)
     (OUT/'AndroidManifest.xml').write_bytes(manifest)
-    unsigned=OUT/'InstantNavDown-1.0-unsigned.apk'
+    unsigned=OUT/'InstantNavDown-1.1-unsigned.apk'
     with zipfile.ZipFile(unsigned,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=9) as z:
         z.writestr('AndroidManifest.xml',manifest)
         z.writestr('classes.dex',dex)
@@ -705,7 +729,7 @@ def build_apk():
         subprocess.run(['keytool','-genkeypair','-noprompt','-keystore',str(ks),'-storepass','android','-keypass','android',
                         '-alias','instantnav','-keyalg','RSA','-keysize','2048','-validity','10000',
                         '-dname','CN=InstantNavDown,O=Local,C=HU'],check=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
-    signed=OUT/'InstantNavDown-1.0.apk'
+    signed=OUT/'InstantNavDown-1.1.apk'
     shutil.copy2(unsigned,signed)
     subprocess.run(['jarsigner','-keystore',str(ks),'-storepass','android','-keypass','android',
                     '-sigalg','SHA256withRSA','-digestalg','SHA-256',str(signed),'instantnav'],check=True,
