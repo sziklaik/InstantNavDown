@@ -1,38 +1,34 @@
-Instant Nav Down 1.1
+# Instant Nav Down
 
-Purpose
-  Makes the classic 3-button SystemUI navigation react on touch-down instead of finger release.
+Instant Nav Down is an LSPosed module for Android's three-button navigation bar. Back, Home and Recents activate as soon as your finger touches the button. There is no settings screen, launcher icon or background service.
 
-LSPosed scope
-  com.android.systemui
+The action is immediate, so sliding off the button cannot undo it. Long presses on these buttons are disabled during normal use. When screen pinning is active, the module leaves navigation to SystemUI so the system's unpin gesture remains available.
 
-Behavior
-  Home (KEYCODE_HOME / mCode 3): completes the key press immediately on ACTION_DOWN.
-  Back (KEYCODE_BACK / mCode 4): same.
-  Recents: resolves common SystemUI recents resource names at runtime and invokes performClick() on ACTION_DOWN.
-  KEYCODE_APP_SWITCH / mCode 187 is also supported when an OEM uses it for Recents.
-  ACTION_UP/ACTION_CANCEL are swallowed for matched navigation buttons.
-  The long-press callback is removed immediately.
+## Install
 
-Compatibility strategy
-  Tries these known AOSP KeyButtonView class locations:
-    - com.android.systemui.navigationbar.buttons.KeyButtonView
-    - com.android.systemui.navigationbar.views.buttons.KeyButtonView
-    - com.android.systemui.statusbar.policy.KeyButtonView
-  It only hooks a found class if mCode and mCheckLongPress are present.
-  Recents IDs are resolved dynamically by resource name; no device-specific numeric resource ID is embedded.
+1. Download the APK from [Releases](https://github.com/sziklaik/InstantNavDown/releases). **For v1.0 or v1.1, uninstall the old APK first.** The signing key changed in v1.2.
+2. Install the APK and enable Instant Nav Down in LSPosed.
+3. Select only **System UI** (`com.android.systemui`).
+4. Restart SystemUI or reboot.
 
-Tested
-  Red Magic 9 Pro / Android 14 / RedMagic OS SystemUI supplied by the user.
+To restore the original behavior, disable the module in LSPosed and reboot.
 
-Install
-  1. Install InstantNavDown-1.1.apk over 1.0 (same package/signing key).
-  2. Enable it in LSPosed.
-  3. Scope it ONLY to System UI / com.android.systemui.
-  4. Restart SystemUI or reboot.
+## Compatibility
 
-Recovery
-  If SystemUI behaves incorrectly, disable the module in LSPosed and reboot.
+Requires root, LSPosed and a SystemUI implementation based on Android's `KeyButtonView`. Earlier versions were tested on a REDMAGIC 9 Pro running Android 14 and REDMAGIC OS 9. The v1.2 logic was checked against that SystemUI build and tested with simulated touch events. Device and ROM compatibility can vary.
 
-Notes
-  This is compatibility-oriented, not a guarantee for every OEM ROM. OEMs that replace KeyButtonView entirely or rename the Recents resource beyond the included aliases will not be hooked correctly.
+The module keeps the original touch-down handler. It sends a matching key-up for Home, Back and key-based Recents, or calls the existing Recents click listener through `performClick()`. It suppresses the matching release or cancellation only after handling that press. The module does not change animation settings or replace SystemUI.
+
+## Build and verify
+
+Use a JDK (17 recommended), Python 3.9+, Bash, curl, Android SDK Platform 35 and Build Tools 35.0.0. Set `ANDROID_HOME` to your SDK directory.
+
+```sh
+bash tests/run.sh
+python3 build_module.py
+python3 build_module.py --verify out/InstantNavDown-1.2.apk
+```
+
+The build compiles [src/Hook.java](src/Hook.java) with the Xposed API 82 on the compile classpath only. D8 produces the DEX. The local test doubles are excluded from the APK. The build downloads pinned copies of the Xposed API and the public AOSP testkey into a temporary directory, checks them, signs with v1, v2 and v3, then verifies the APK.
+
+The AOSP testkey is public. Anyone can sign an APK with it. Verify the SHA-256 digest of your download against this repository's release asset.
