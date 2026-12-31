@@ -21,7 +21,7 @@ The module keeps the original touch-down handler. It sends a matching key-up for
 
 ## Build and verify
 
-Use a JDK (17 recommended), Python 3.9+, Bash, curl, Android SDK Platform 35 and Build Tools 35.0.0. Set `ANDROID_HOME` to your SDK directory.
+Use a JDK (17 recommended), Python 3.9+, Bash, curl, Android SDK Command-line Tools (latest), Platform 35 and Build Tools 35.0.0. Set `ANDROID_HOME` to your SDK directory.
 
 ```sh
 bash tests/run.sh

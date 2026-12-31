@@ -28,7 +28,7 @@ jobs:
 
   release:
     needs: build
-    if: github.event_name == 'push' && github.repository == 'sziklaik/InstantNavDown' && github.event.head_commit.message == 'InstantNavDown v1.2'
+    if: github.event_name == 'push' && github.repository == 'sziklaik/InstantNavDown' && endsWith(github.event.head_commit.message, '[release v1.2]')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

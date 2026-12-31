@@ -56,11 +56,20 @@ def verify(apk):
                 f"Missing or invalid {scheme} signature")
     certs = re.findall(r"(?m)^Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F]+)$", report)
     require([item.lower() for item in certs] == [TESTKEY], "Expected the AOSP testkey")
-    badging = subprocess.check_output([TOOLS / "aapt2", "dump", "badging", apk], text=True)
-    print(badging.splitlines()[0])
-    for value in ("name='dev.instantnav.redmagic'", f"versionCode='{CODE}'",
-                  f"versionName='{VERSION}'", "sdkVersion:'23'", "targetSdkVersion:'28'"):
-        require(value in badging, f"Missing APK metadata: {value}")
+    analyzer = SDK / "cmdline-tools/latest/bin/apkanalyzer"
+    compiled = ElementTree.fromstring(subprocess.check_output(
+        [analyzer, "manifest", "print", apk]))
+    require(compiled.get("package") == "dev.instantnav.redmagic"
+            and compiled.get(NS + "versionCode") == CODE
+            and compiled.get(NS + "versionName") == VERSION, "Incorrect package/version")
+    sdk = compiled.find("uses-sdk")
+    require(sdk is not None and sdk.get(NS + "minSdkVersion") == "23"
+            and sdk.get(NS + "targetSdkVersion") == "28", "Incorrect SDK levels")
+    metadata = {m.get(NS + "name"): m.get(NS + "value")
+                for m in compiled.findall("application/meta-data")}
+    require(metadata.get("xposedmodule") == "true" and metadata.get("xposedminversion") == "82"
+            and metadata.get("xposedscope") == "com.android.systemui", "Wrong Xposed metadata")
+    print("Verified package, version, Xposed scope and SDK levels:", compiled.attrib, sdk.attrib)
     with zipfile.ZipFile(apk) as z:
         payload = sorted(n for n in z.namelist() if not n.startswith("META-INF/"))
         require(payload == ["AndroidManifest.xml", "assets/xposed_init", "classes.dex"],
